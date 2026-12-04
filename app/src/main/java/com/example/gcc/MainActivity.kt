@@ -6,6 +6,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
+import android.content.Intent
 
 class MainActivity : AppCompatActivity() {
 
@@ -41,14 +42,9 @@ class MainActivity : AppCompatActivity() {
 
         // Report Issue
         btnReport.setOnClickListener {
-
-            Toast.makeText(
-                this,
-                "Report Issue selected",
-                Toast.LENGTH_SHORT
-            ).show()
+            val intent = Intent(this, ReportIssueActivity::class.java)
+            startActivity(intent)
         }
-
 
         // Track Complaint
         cardTrack.setOnClickListener {
