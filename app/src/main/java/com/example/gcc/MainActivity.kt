@@ -1,3 +1,4 @@
+
 package com.example.gcc
 
 import android.os.Bundle
@@ -28,17 +29,19 @@ class MainActivity : AppCompatActivity() {
 
         val btnReport = findViewById<Button>(R.id.btnReport)
 
+        // Notification views
+        val txtNotification =
+            findViewById<TextView>(R.id.txtNotification)
+
+        val navNotifications =
+            findViewById<TextView>(R.id.navNotifications)
 
         // Show greeting according to role
         if (role == "ADMIN") {
-
             txtWelcome.text = "Welcome, Admin 👋"
-
         } else {
-
             txtWelcome.text = "Hello, Citizen 👋"
         }
-
 
         // Report Issue
         btnReport.setOnClickListener {
@@ -48,29 +51,34 @@ class MainActivity : AppCompatActivity() {
 
         // Track Complaint
         cardTrack.setOnClickListener {
-
-            Toast.makeText(
-                this,
-                "Track Complaint selected",
-                Toast.LENGTH_SHORT
-            ).show()
+            if (role == "ADMIN") {
+                startActivity(
+                    Intent(this, AdminComplaintsActivity::class.java)
+                )
+            } else {
+                startActivity(
+                    Intent(this, MyComplaintsActivity::class.java)
+                )
+            }
         }
 
-
-        // Department Directory
+        // Admin Dashboard / Citizen Department Directory
         cardDepartment.setOnClickListener {
-
-            Toast.makeText(
-                this,
-                "Department Directory selected",
-                Toast.LENGTH_SHORT
-            ).show()
+            if (role == "ADMIN") {
+                startActivity(
+                    Intent(this, AdminDashboardActivity::class.java)
+                )
+            } else {
+                Toast.makeText(
+                    this,
+                    "Department Directory selected",
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
         }
-
 
         // News & Announcements
         cardNews.setOnClickListener {
-
             Toast.makeText(
                 this,
                 "News & Announcements selected",
@@ -78,15 +86,27 @@ class MainActivity : AppCompatActivity() {
             ).show()
         }
 
-
         // Emergency Services
         cardEmergency.setOnClickListener {
-
             Toast.makeText(
                 this,
                 "Emergency Services selected",
                 Toast.LENGTH_SHORT
             ).show()
+        }
+
+        // Open Notifications
+        txtNotification.setOnClickListener {
+            startActivity(
+                Intent(this, NotificationsActivity::class.java)
+            )
+        }
+
+        // Bottom Navigation - Alerts
+        navNotifications.setOnClickListener {
+            startActivity(
+                Intent(this, NotificationsActivity::class.java)
+            )
         }
     }
 }

@@ -9,8 +9,16 @@ import androidx.appcompat.app.AppCompatActivity
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FieldValue
+import org.json.JSONObject
+import java.io.BufferedReader
+import java.io.DataOutputStream
+import java.io.InputStreamReader
+import java.net.HttpURLConnection
+import java.net.URL
+import java.util.UUID
 
 class ReportIssueActivity : AppCompatActivity() {
+
     private lateinit var auth: FirebaseAuth
     private lateinit var db: FirebaseFirestore
 
@@ -22,14 +30,20 @@ class ReportIssueActivity : AppCompatActivity() {
     private lateinit var spinnerCategory: Spinner
 
     private lateinit var imageComplaint: ImageView
+    private lateinit var btnSubmit: Button
+
     private var selectedImageUri: Uri? = null
+
+    // Cloudinary configuration
+    private val cloudName = "emwrfjv2"
+    private val uploadPreset = "gcc_complaint_photos"
 
     private val imagePicker =
         registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
             if (uri != null) {
                 selectedImageUri = uri
                 imageComplaint.setImageURI(uri)
-                imageComplaint.visibility = ImageView.VISIBLE
+                imageComplaint.visibility = android.view.View.VISIBLE
             }
         }
 
@@ -55,8 +69,8 @@ class ReportIssueActivity : AppCompatActivity() {
         val btnGetLocation =
             findViewById<Button>(R.id.btnGetLocation)
 
-        val btnSubmit =
-            findViewById<Button>(R.id.btnSubmitComplaint)
+        btnSubmit =
+            findViewById(R.id.btnSubmitComplaint)
 
         // Departments
         val departments = listOf(
@@ -111,12 +125,12 @@ class ReportIssueActivity : AppCompatActivity() {
 
         spinnerCategory.adapter = categoryAdapter
 
-        // Upload photograph
+        // Select complaint photograph
         btnUploadPhoto.setOnClickListener {
             imagePicker.launch("image/*")
         }
 
-        // Location - GPS integration will be added next
+        // Location button
         btnGetLocation.setOnClickListener {
             Toast.makeText(
                 this,
@@ -125,12 +139,11 @@ class ReportIssueActivity : AppCompatActivity() {
             ).show()
         }
 
-        // Submit validation
+        // Submit complaint
         btnSubmit.setOnClickListener {
 
             val title = editTitle.text.toString().trim()
-            val description =
-                editDescription.text.toString().trim()
+            val description = editDescription.text.toString().trim()
             val location = editLocation.text.toString().trim()
 
             if (title.isEmpty()) {
@@ -166,8 +179,6 @@ class ReportIssueActivity : AppCompatActivity() {
                 return@setOnClickListener
             }
 
-
-            // Get logged-in user
             val currentUser = auth.currentUser
 
             if (currentUser == null) {
@@ -179,56 +190,247 @@ class ReportIssueActivity : AppCompatActivity() {
                 return@setOnClickListener
             }
 
-// Prepare complaint data
-            val complaintData = hashMapOf(
-                "uid" to currentUser.uid,
-                "title" to title,
-                "department" to spinnerDepartment.selectedItem.toString(),
-                "category" to spinnerCategory.selectedItem.toString(),
-                "description" to description,
-                "location" to location,
-                "status" to "Pending",
-                "createdAt" to FieldValue.serverTimestamp()
-            )
-
-// Disable button while saving
             btnSubmit.isEnabled = false
             btnSubmit.text = "SUBMITTING..."
 
-            db.collection("complaints")
-                .add(complaintData)
-                .addOnSuccessListener { documentReference ->
+            val imageUri = selectedImageUri
 
-                    Toast.makeText(
-                        this,
-                        "Complaint submitted successfully! ID: ${documentReference.id}",
-                        Toast.LENGTH_LONG
-                    ).show()
+            if (imageUri != null) {
 
-                    // Clear form
-                    editTitle.text.clear()
-                    editDescription.text.clear()
-                    editLocation.text.clear()
-                    spinnerDepartment.setSelection(0)
-                    spinnerCategory.setSelection(0)
-                    imageComplaint.setImageDrawable(null)
-                    imageComplaint.visibility = android.view.View.GONE
-                    selectedImageUri = null
+                btnSubmit.text = "UPLOADING PHOTO..."
 
-                    btnSubmit.isEnabled = true
-                    btnSubmit.text = "SUBMIT COMPLAINT"
-                }
-                .addOnFailureListener { exception ->
+                uploadImageToCloudinary(
+                    imageUri,
+                    onSuccess = { imageUrl, publicId ->
 
-                    btnSubmit.isEnabled = true
-                    btnSubmit.text = "SUBMIT COMPLAINT"
+                        saveComplaint(
+                            currentUser.uid,
+                            title,
+                            description,
+                            location,
+                            imageUrl,
+                            publicId
+                        )
+                    },
+                    onFailure = { error ->
 
-                    Toast.makeText(
-                        this,
-                        "Submission failed: ${exception.message}",
-                        Toast.LENGTH_LONG
-                    ).show()
-                }
+                        restoreSubmitButton()
+
+                        Toast.makeText(
+                            this,
+                            "Photo upload failed: $error",
+                            Toast.LENGTH_LONG
+                        ).show()
+                    }
+                )
+
+            } else {
+
+                saveComplaint(
+                    currentUser.uid,
+                    title,
+                    description,
+                    location,
+                    null,
+                    null
+                )
+            }
         }
+    }
+
+    // Upload image to Cloudinary
+    private fun uploadImageToCloudinary(
+        uri: Uri,
+        onSuccess: (String, String) -> Unit,
+        onFailure: (String) -> Unit
+    ) {
+
+        Thread {
+
+            var connection: HttpURLConnection? = null
+
+            try {
+
+                val boundary = "Boundary-${UUID.randomUUID()}"
+
+                val uploadUrl =
+                    URL("https://api.cloudinary.com/v1_1/$cloudName/image/upload")
+
+                connection =
+                    uploadUrl.openConnection() as HttpURLConnection
+
+                connection.requestMethod = "POST"
+                connection.doOutput = true
+                connection.connectTimeout = 30000
+                connection.readTimeout = 60000
+
+                connection.setRequestProperty(
+                    "Content-Type",
+                    "multipart/form-data; boundary=$boundary"
+                )
+
+                val output = DataOutputStream(connection.outputStream)
+
+                fun writeField(name: String, value: String) {
+                    output.writeBytes("--$boundary\r\n")
+                    output.writeBytes(
+                        "Content-Disposition: form-data; name=\"$name\"\r\n\r\n"
+                    )
+                    output.write(value.toByteArray(Charsets.UTF_8))
+                    output.writeBytes("\r\n")
+                }
+
+                writeField("upload_preset", uploadPreset)
+
+                output.writeBytes("--$boundary\r\n")
+                output.writeBytes(
+                    "Content-Disposition: form-data; name=\"file\"; filename=\"complaint.jpg\"\r\n"
+                )
+
+                val mimeType =
+                    contentResolver.getType(uri) ?: "image/jpeg"
+
+                output.writeBytes("Content-Type: $mimeType\r\n\r\n")
+
+                val input = contentResolver.openInputStream(uri)
+                    ?: throw Exception("Cannot open selected image")
+
+                input.use { imageInput ->
+                    val buffer = ByteArray(8192)
+                    var bytesRead: Int
+
+                    while (imageInput.read(buffer).also {
+                            bytesRead = it
+                        } != -1) {
+                        output.write(buffer, 0, bytesRead)
+                    }
+                }
+
+                output.writeBytes("\r\n--$boundary--\r\n")
+                output.flush()
+                output.close()
+
+                val responseCode = connection.responseCode
+
+                val responseStream =
+                    if (responseCode in 200..299) {
+                        connection.inputStream
+                    } else {
+                        connection.errorStream
+                    }
+
+                val response = BufferedReader(
+                    InputStreamReader(responseStream)
+                ).use {
+                    it.readText()
+                }
+
+                if (responseCode !in 200..299) {
+                    throw Exception(
+                        JSONObject(response).optString(
+                            "error",
+                            "Cloudinary upload error"
+                        )
+                    )
+                }
+
+                val json = JSONObject(response)
+
+                val imageUrl = json.getString("secure_url")
+                val publicId = json.getString("public_id")
+
+                runOnUiThread {
+                    onSuccess(imageUrl, publicId)
+                }
+
+            } catch (e: Exception) {
+
+                runOnUiThread {
+                    onFailure(e.message ?: "Unknown upload error")
+                }
+
+            } finally {
+                connection?.disconnect()
+            }
+
+        }.start()
+    }
+
+    // Save complaint details in Firestore
+    private fun saveComplaint(
+        uid: String,
+        title: String,
+        description: String,
+        location: String,
+        imageUrl: String?,
+        publicId: String?
+    ) {
+
+        runOnUiThread {
+            btnSubmit.text = "SAVING COMPLAINT..."
+        }
+
+        val complaintData = hashMapOf<String, Any>(
+            "uid" to uid,
+            "title" to title,
+            "department" to spinnerDepartment.selectedItem.toString(),
+            "category" to spinnerCategory.selectedItem.toString(),
+            "description" to description,
+            "location" to location,
+            "status" to "Pending",
+            "createdAt" to FieldValue.serverTimestamp()
+        )
+
+        if (imageUrl != null) {
+            complaintData["imageUrl"] = imageUrl
+        }
+
+        if (publicId != null) {
+            complaintData["imagePublicId"] = publicId
+        }
+
+        db.collection("complaints")
+            .add(complaintData)
+            .addOnSuccessListener { documentReference ->
+
+                Toast.makeText(
+                    this,
+                    "Complaint submitted successfully! ID: ${documentReference.id}",
+                    Toast.LENGTH_LONG
+                ).show()
+
+                clearForm()
+                restoreSubmitButton()
+            }
+            .addOnFailureListener { exception ->
+
+                restoreSubmitButton()
+
+                Toast.makeText(
+                    this,
+                    "Submission failed: ${exception.message}",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+    }
+
+    private fun clearForm() {
+
+        editTitle.text.clear()
+        editDescription.text.clear()
+        editLocation.text.clear()
+
+        spinnerDepartment.setSelection(0)
+        spinnerCategory.setSelection(0)
+
+        imageComplaint.setImageDrawable(null)
+        imageComplaint.visibility = android.view.View.GONE
+
+        selectedImageUri = null
+    }
+
+    private fun restoreSubmitButton() {
+        btnSubmit.isEnabled = true
+        btnSubmit.text = "SUBMIT COMPLAINT"
     }
 }
